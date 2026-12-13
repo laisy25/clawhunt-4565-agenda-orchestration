@@ -30,6 +30,8 @@ def main() -> int:
         timeout=900,
     )
     out = (proc.stdout + proc.stderr).decode("utf-8", "replace")
+    # 统一成 LF：Windows 控制台的 CRLF 会让证据文件多出空行
+    out = out.replace("\r\n", "\n").replace("\r", "\n")
 
     try:
         import fastapi
@@ -67,7 +69,7 @@ def main() -> int:
         "",
     ]
     text_out = "\n".join(header) + out
-    (EVIDENCE / "tests.txt").write_text(text_out, encoding="utf-8")
+    (EVIDENCE / "tests.txt").write_text(text_out, encoding="utf-8", newline="\n")
     print(text_out[-1500:])
     return proc.returncode
 

@@ -4,10 +4,9 @@
   DATABASE_URL            生产 PostgreSQL 16 连接串（测试用 SQLite）
   AGENDA_DEFAULT_TZ       活动缺省时区（IANA），建活动时未指定则用它
   FEISHU_APP_ID/SECRET    飞书开放平台凭证（仅真实适配器用；模拟适配器不需要）
-  FEISHU_SOURCE_TABLE     缺省来源表标识（活动上没配时回退到这里）
+  FEISHU_SOURCE_TABLE     缺省来源表标识（活动上没配、请求里也没指定时用它）
   FEISHU_MODE             recorded=用录制响应（默认） / live=真实开放平台
   FEISHU_RECORDED_PATH    录制响应路径
-  AGENDA_STRICT_TZ        1=跨日时间按活动时区解释（默认 1）
 """
 from __future__ import annotations
 
@@ -34,7 +33,6 @@ class Settings:
     feishu_source_table: str
     feishu_mode: str
     feishu_recorded_path: str
-    strict_tz: bool
 
 
 def load_settings() -> Settings:
@@ -46,7 +44,6 @@ def load_settings() -> Settings:
         feishu_source_table=_get("FEISHU_SOURCE_TABLE"),
         feishu_mode=_get("FEISHU_MODE", "recorded").lower(),
         feishu_recorded_path=_get("FEISHU_RECORDED_PATH", _DEFAULT_RECORDED),
-        strict_tz=_get("AGENDA_STRICT_TZ", "1") not in ("0", "false", "False"),
     )
 
 

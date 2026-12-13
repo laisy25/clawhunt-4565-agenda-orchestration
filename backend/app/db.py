@@ -33,7 +33,8 @@ class AuditMixin:
 
 
 def make_engine(url: str | None = None):
-    url = url or os.environ.get("DATABASE_URL", "sqlite+pysqlite:///:memory:")
+    # 空字符串也按「没配」处理：export DATABASE_URL= 不该让应用起不来
+    url = (url or os.environ.get("DATABASE_URL") or "").strip() or "sqlite+pysqlite:///:memory:"
     if url.startswith("sqlite"):
         return create_engine(
             url,

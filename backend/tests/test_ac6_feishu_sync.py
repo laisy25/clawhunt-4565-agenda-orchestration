@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from app import models, services
-from app.feishu import FetchResult, RecordedFeishuAdapter, SourceRow
+from app.feishu import FeishuRecordError, FetchResult, RecordedFeishuAdapter, SourceRow
 
 from .conftest import by_code, draft
 
@@ -162,6 +162,28 @@ def test_ac6_no_source_table_configured(client):
     assert r.json()["error"] == "sync_table_required"
 
 
+def test_ac6_default_source_table_from_env(factory, monkeypatch):
+    """活动上没配来源表时，回退到环境变量里的缺省来源表（FEISHU_SOURCE_TABLE）。"""
+    import dataclasses
+
+    from app import services as svc
+
+    monkeypatch.setattr(
+        svc, "SETTINGS", dataclasses.replace(svc.SETTINGS, feishu_source_table="tbl_demo_agenda_2026")
+    )
+    with factory() as db:
+        from app import seed as seed_mod
+
+        ev = seed_mod.build_demo(db, event_code="EVT-ENV-TABLE")
+        ev.feishu_table_id = None
+        db.commit()
+
+        run = services.sync_feishu(db, ev, RecordedFeishuAdapter())
+        db.commit()
+        assert run["source_table"] == "tbl_demo_agenda_2026"
+        assert run["total"] == 5 and run["synced"] == 4
+
+
 def test_ac6_recorded_adapter_is_independent_of_process_state():
     """录制适配器：已失败过的记录重试不再制造故障，与进程是否重启无关。"""
     first = RecordedFeishuAdapter()
@@ -173,3 +195,85 @@ def test_ac6_recorded_adapter_is_independent_of_process_state():
     retried = again.fetch("tbl_demo_agenda_2026")
     assert retried.errors == []
     assert len(retried.rows) == 5
+
+
+def _sync_with(client, eid, adapter):
+    """把主入口里的 build_adapter 换成一个给定适配器，跑一次真实 HTTP 同步。"""
+    from app import main as app_main
+
+    real = app_main.build_adapter
+    app_main.build_adapter = lambda *a, **k: adapter
+    try:
+        return client.post(f"/api/v1/events/{eid}/sync/feishu", json={})
+    finally:
+        app_main.build_adapter = real
+
+
+def test_ac6_failed_row_does_not_half_apply_fields(seeded):
+    """失败的记录不能在草稿上留半截改动：场区合法、时间不合法时，场区也不许改。
+
+    这条是验收 6「同步失败时保留原草稿」的边界：引擎以前是边算边改，场区先落库、
+    时间校验再抛错，失败记录会悄悄把场区换掉。
+    """
+    client, eid = seeded
+    before = [s for s in draft(client, eid)["sessions"] if s["code"] == "S-D2-02"][0]
+
+    class BadRow:
+        def fetch(self, table_id):
+            return FetchResult(
+                rows=[
+                    SourceRow(
+                        record_id="rec-bad",
+                        session_code="S-D2-02",
+                        date="2026-03-04",      # 日期合法
+                        start="16:00",
+                        end="15:00",            # 结束早于开始 -> 该条失败
+                        area_name="工作坊区",   # 场区合法，但不应生效
+                        topic="不该被写进来的标题",
+                    )
+                ]
+            )
+
+    r = _sync_with(client, eid, BadRow())
+    assert r.status_code == 200, r.text
+    run = r.json()
+    assert run["failed"] == 1
+    bad = run["failures"][0]
+    assert bad["record_id"] == "rec-bad"
+    assert bad["retryable"] is False
+    assert "结束时间早于开始时间" in bad["reason"]
+
+    after = [s for s in draft(client, eid)["sessions"] if s["code"] == "S-D2-02"][0]
+    assert after["date"] == before["date"] == "2026-03-03"
+    assert after["area_name"] == before["area_name"] == "主会场"
+    assert after["topic"] == before["topic"]
+    assert after["time_range_local"] == before["time_range_local"]
+
+
+def test_ac6_retry_failing_again_counts_one_attempt(factory):
+    """重试又失败时 attempts 只加 1（不能一边累加一边再累加一次）。"""
+    with factory() as db:
+        from app import seed as seed_mod
+
+        ev = seed_mod.build_demo(db, event_code="EVT-RETRY-AGAIN")
+        db.commit()
+
+        class AlwaysFails:
+            def fetch(self, table_id):
+                return FetchResult(
+                    errors=[FeishuRecordError("rec004", "S-D2-01", "读取超时（一直失败）")]
+                )
+
+        run = services.sync_feishu(db, ev, AlwaysFails())
+        db.commit()
+        assert run["failed"] == 1
+        assert run["failures"][0]["attempts"] == 1
+
+        again = services.retry_sync(
+            db, ev, run["run_id"], lambda **kw: AlwaysFails()
+        )
+        db.commit()
+        assert again["retried"] == 1
+        assert again["status"] == "partial"
+        assert again["failures"][0]["attempts"] == 2
+        assert again["failures"][0]["resolved"] is False

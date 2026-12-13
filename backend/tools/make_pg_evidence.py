@@ -55,7 +55,9 @@ def parse_db_url(url: str) -> dict[str, str] | None:
 
 def run(args: list[str], env: dict | None = None) -> tuple[int, str]:
     proc = subprocess.run(args, capture_output=True, env=env)
-    return proc.returncode, (proc.stdout + proc.stderr).decode("utf-8", "replace").rstrip()
+    # Windows 上 psql 输出是 CRLF：统一成 LF，否则写进证据文件会多出空行
+    out = (proc.stdout + proc.stderr).decode("utf-8", "replace")
+    return proc.returncode, out.replace("\r\n", "\n").replace("\r", "\n").rstrip()
 
 
 def main() -> int:
@@ -120,7 +122,9 @@ def main() -> int:
     else:
         lines.append("# DATABASE_URL 不是 PostgreSQL，跳过建表清单")
 
-    (EVIDENCE / "pg16-alembic.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (EVIDENCE / "pg16-alembic.txt").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
+    )
     print("\n".join(lines[-14:]))
     return 0
 

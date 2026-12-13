@@ -190,3 +190,26 @@ def test_availability_label_preserves_colloquial_wording(client):
     assert [w["label"] for w in windows] == ["下午两点左右到", "压轴"]
     assert [w["kind"] for w in windows] == ["afternoon", "finale"]
     assert windows[0]["start_local"] == "14:00" and windows[0]["end_local"] == "15:00"
+
+
+# ---------------------------------------------------------------- 发布态与草稿态
+def test_publish_then_edit_reopens_only_the_edited_session(client):
+    """发布后再改环节：被改的那条回到草稿态，没动过的仍是已发布。
+
+    否则页面上的「已发布」标记会指着一份和发布快照不一样的内容。
+    """
+    eid = make_event(client, days=("2026-03-02",))
+    hall = make_area(client, eid, "主会场")
+    a = make_session(client, eid, "PUB-A", "2026-03-02", "09:00", "10:00", hall, "开场", host_text="林洁")
+    make_session(client, eid, "PUB-B", "2026-03-02", "10:30", "11:30", hall, "收尾")
+
+    assert client.post(f"/api/v1/events/{eid}/publish", json={"published_by": "统筹"}).status_code == 200
+    statuses = {s["code"]: s["status"] for s in draft(client, eid)["sessions"]}
+    assert statuses == {"PUB-A": "published", "PUB-B": "published"}
+
+    client.patch(f"/api/v1/events/{eid}/sessions/{a}", json={"host_text": "王砚"})
+    statuses = {s["code"]: s["status"] for s in draft(client, eid)["sessions"]}
+    assert statuses == {"PUB-A": "draft", "PUB-B": "published"}
+    # 发布快照不受影响
+    pub = client.get(f"/api/v1/events/{eid}/publications").json()
+    assert next(s for s in pub["payload"]["sessions"] if s["code"] == "PUB-A")["host_text"] == "林洁"

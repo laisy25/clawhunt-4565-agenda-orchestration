@@ -18,7 +18,7 @@ backend/
     main.py        HTTP 接口（/api/v1）
     seed.py        演示数据（三日 / 三场区 / 三嘉宾 / 七个环节）
   alembic/         初始迁移（autogenerate 自真实 PostgreSQL 16.9）
-  tests/           95 个用例（89 个 SQLite + 6 个真实 PG 集成）
+  tests/           99 个用例（93 个 SQLite + 6 个真实 PG 集成）
   tools/           证据脚本（测试记录、迁移记录、接口演示）
 frontend/          React + TS 桌面端四个页面（总议程 / 逐日页 / 分区时间轴 / 嘉宾与档案）
 fixtures/          录制的飞书表格读取响应（含一条模拟失败记录）
@@ -32,7 +32,9 @@ evidence/          tests.txt、pg16-alembic.txt、api-demo.txt、screenshots/
 cd backend && pip install -r requirements.txt
 
 # 2) 配置只从环境变量读（仓库里不写库地址与密钥）
-export DATABASE_URL="postgresql+psycopg://postgres@127.0.0.1:5432/agenda"   # 本机测试用 SQLite
+export DATABASE_URL="postgresql+psycopg://postgres@127.0.0.1:5432/agenda"
+# 不接 PG 也能跑：换成 SQLite 即用，用例与本地演示走同一套接口与规则
+# export DATABASE_URL="sqlite+pysqlite:///./agenda.db"
 export AGENDA_DEFAULT_TZ="Asia/Shanghai"
 
 # 3) 建表（生产用迁移；本地演示也可 AGENDA_AUTO_CREATE=1 让应用自建）
@@ -71,7 +73,7 @@ DATABASE_URL=...   python -m tools.make_pg_evidence    # evidence/pg16-alembic.t
 python -m tools.api_demo http://127.0.0.1:8456         # evidence/api-demo.txt
 ```
 
-本次交付的实跑结果：不接 PG 时 `89 passed, 6 skipped`，接上 PostgreSQL 16.9 后 `95 passed`（6 条 PG 集成用例全部启用）。末行汇总在 [evidence/tests.txt](evidence/tests.txt)；该文件每次复跑都会覆盖，所以以文件为准、不要以这里的行为准。
+本次交付的实跑结果：不接 PG 时 `93 passed, 6 skipped`，接上 PostgreSQL 16.9 后 `99 passed`（6 条 PG 集成用例全部启用）。末行汇总在 [evidence/tests.txt](evidence/tests.txt)；该文件每次复跑都会覆盖，所以以文件为准、不要以这里的行为准。
 迁移与建表记录见 [evidence/pg16-alembic.txt](evidence/pg16-alembic.txt)，接口实跑记录见 [evidence/api-demo.txt](evidence/api-demo.txt)，四个页面截图与采集声明见 [evidence/screenshots/](evidence/screenshots)。
 
 ## 接口一览（/api/v1）
@@ -99,6 +101,7 @@ python -m tools.api_demo http://127.0.0.1:8456         # evidence/api-demo.txt
 - 提醒类（不影响是否可发布）：环节落在嘉宾当天登记的可出席时间之外；嘉宾缺必填展示信息（展示姓名 / 职务 / 机构 / 照片版本，`is_public=false` 的嘉宾不做要求）。
 - 对调：交换时间与场区，编号与主题跟着自己的编号走；一次对调只做一次整份草稿的校验（用例用计数断言，`calls == 1`）。
 - 编号唯一：环节编号在活动内唯一，但只约束**未软删**的行。唯一性由部分唯一索引 `uq_session_event_code ... WHERE deleted_at IS NULL` 保证（场区同名的 `uq_area_event_name` 同理）。这样软删掉的环节不会把编号永久占死，数据库约束与服务层的重复检查口径一致。
+- 草稿态与发布态：`publish` 会把当时的环节标成 `published`；此后任何一次**真实改动**（编辑 / 移动 / 对调 / 飞书同步）把被改的环节打回 `draft`，页面上的「已发布」标记不会指着一份和发布快照不一样的内容；没动过的环节保持原状态。
 
 ## 飞书同步（适配器）
 
@@ -107,6 +110,7 @@ python -m tools.api_demo http://127.0.0.1:8456         # evidence/api-demo.txt
 - `FeishuOpenApiAdapter`：真实开放平台只读（`tenant_access_token` + `bitable` 记录列表），凭证只从 `FEISHU_APP_ID` / `FEISHU_APP_SECRET` 读，`FEISHU_MODE=live` 才启用。**未联调**：本轮没有真实飞书账号，验证全部走录制响应。
 - 同步只写草稿：`agenda_publication` 快照不动；整表读取失败时保留原草稿与上次发布版，同步记录状态 `failed` 并给出错误原因。
 - 幂等：字段比较前统一折算 UTC，来源值没变时不产生改动；失败重试只补拉那一条。
+- 失败的行不留半截改动：每一行先把新日期/场区/时间/文本全部算完并校验，全过了才写字段。所以「场区合法、时间不合法」这类记录失败时，场区也不会被悄悄换掉（用例 `test_ac6_failed_row_does_not_half_apply_fields`）。
 
 ## 对接点（与其他工单）
 
@@ -134,7 +138,7 @@ python -m tools.api_demo http://127.0.0.1:8456         # evidence/api-demo.txt
 | --- | --- | --- |
 | `01-agenda-all.png` | 总议程（三日分组表格） | 验收 1 的三天排期与场区列、验收 4 的同一记录入口（编辑按钮）、右侧校验面板的「可发布 / 缺展示信息」 |
 | `02-day-page.png` | 逐日页（2026-03-03） | 验收 4 逐日页与总议程同源、验收 5 按实际日期切换 |
-| `03-timeline.png` | 分区时间轴（2026-03-02） | 验收 5 的不同场区并行（主会场 09:00-10:30 与工作坊区 13:30-15:00 同屏两列）、独占场区标记 |
+| `03-timeline.png` | 分区时间轴（2026-03-02） | 验收 5 的按场区分列并排（主会场 09:00-10:00 / 10:00-11:30、工作坊区 13:30-15:00、展区当天无排期）、独占场区标记 |
 | `04-guests.png` | 嘉宾与档案 | 验收 3 的邀请状态标签、可出席时间（只限上午 / 压轴）、缺照片版本的发布前提示（左侧报「周珂：缺 照片版本」，右侧面板同步列出） |
 
 采集声明在 `evidence/screenshots/manifest.json`：每张图记录页面（`tab`/`page_title`）、视口宽高、`sha256`、以及该页可见的环节编号或嘉宾姓名。用例 `test_ac7_screenshot_manifest_binds_page_draft_and_validate` 把它们绑在一起——截图的 IHDR 宽高与 `sha256` 必须等于声明值，页面标题必须能在 `frontend/dist` 的打包产物里找到，声明的编号必须是此刻草稿接口返回的编号，右侧校验面板的四个计数必须等于 `POST /agenda/validate` 的 `stats`。截图被换、拍的是旧数据、或页面拍错，这条用例都会失败并指出是哪张图。
@@ -143,7 +147,7 @@ python -m tools.api_demo http://127.0.0.1:8456         # evidence/api-demo.txt
 
 ```text
 # evidence/tests.txt 末行
-95 passed, 1 warning in 7.60s
+99 passed, 1 warning in 7.91s
 
 # evidence/pg16-alembic.txt
 79202ba6d2e7 (head)

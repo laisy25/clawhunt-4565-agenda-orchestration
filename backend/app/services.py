@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import models
+from .config import SETTINGS
 from .conflicts import (
     AgendaValidator,
     areas_of,
@@ -106,6 +107,42 @@ def _check_interval(db: Session, event: models.Event, day, start: str, end: str)
     return start_at, end_at
 
 
+def _content_key(db: Session, s: models.Session) -> tuple:
+    """环节「内容」的指纹：决定要不要把已发布的环节重新打回草稿态。"""
+    guest_ids = sorted(
+        link.guest_id
+        for link in db.execute(
+            select(models.SessionGuest).where(models.SessionGuest.session_id == s.id)
+        ).scalars().all()
+    )
+    return (
+        s.date,
+        as_utc(s.start_at),
+        as_utc(s.end_at),
+        s.area_id,
+        s.topic,
+        s.host_text,
+        s.owner,
+        s.planning_url,
+        s.equipment,
+        s.prep_notes,
+        s.cooperation_ref,
+        s.sort_order,
+        tuple(guest_ids),
+    )
+
+
+def _reopen_draft(s: models.Session, before: tuple, after: tuple) -> None:
+    """发布后又被改动的环节回到草稿态。
+
+    publish() 会把当时的环节标成 published；此后任何一次真实改动（编辑、移动、
+    对调、飞书同步）都应该让它不再自称「已发布」，否则页面上的「已发布」标记会
+    指着一份和发布快照不一样的草稿。
+    """
+    if before != after and s.status != "draft":
+        s.status = "draft"
+
+
 def create_session(db: Session, event: models.Event, data: dict) -> models.Session:
     dup = db.execute(
         select(models.Session).where(
@@ -161,6 +198,7 @@ def get_session(
 def move_session(db: Session, event: models.Event, session_id: str, data: dict) -> models.Session:
     """跨日移动或换场区：沿用原环节编号，不新建记录。"""
     s = get_session(db, event, session_id, for_update=True)
+    before = _content_key(db, s)
     day = data.get("date") or s.date
     area_id = data.get("area_id") or s.area_id
     area = db.get(models.Area, area_id)
@@ -174,12 +212,14 @@ def move_session(db: Session, event: models.Event, session_id: str, data: dict) 
     s.start_at = start_at
     s.end_at = end_at
     db.flush()
+    _reopen_draft(s, before, _content_key(db, s))
     return s
 
 
 def update_session(db: Session, event: models.Event, session_id: str, data: dict) -> models.Session:
     """总议程与逐日页都走这一条：改的是同一条环节记录。"""
     s = get_session(db, event, session_id, for_update=True)
+    before = _content_key(db, s)
     day = data.get("date") or s.date
     area_id = data.get("area_id") or s.area_id
     start_clock = data.get("start") or fmt_local_time(event.timezone, s.start_at)
@@ -208,6 +248,7 @@ def update_session(db: Session, event: models.Event, session_id: str, data: dict
     if data.get("guest_ids") is not None:
         _link_guests(db, event, s, list(data["guest_ids"]))
     db.flush()
+    _reopen_draft(s, before, _content_key(db, s))
     return s
 
 
@@ -222,12 +263,15 @@ def swap_sessions(db: Session, event: models.Event, a_id: str, b_id: str) -> tup
     b = get_session(db, event, second, for_update=True)
     if a.id != a_id:
         a, b = b, a
+    a_before, b_before = _content_key(db, a), _content_key(db, b)
     a_date, a_start, a_end, a_area = a.date, a.start_at, a.end_at, a.area_id
     b_date, b_start, b_end, b_area = b.date, b.start_at, b.end_at, b.area_id
     a.date, a.start_at, a.end_at, a.area_id = b_date, b_start, b_end, b_area
     b.date, b.start_at, b.end_at = a_date, a_start, a_end
     b.area_id = a_area
     db.flush()
+    _reopen_draft(a, a_before, _content_key(db, a))
+    _reopen_draft(b, b_before, _content_key(db, b))
     return a, b
 
 
@@ -488,22 +532,32 @@ def _clock(value: str | None) -> str | None:
 
 
 def _apply_row(db: Session, event: models.Event, s: models.Session, row, areas_by_name: dict) -> list[str]:
+    """把来源表的一行落到草稿：先把新值全部算完并校验，最后才一起赋值。
+
+    这一点很关键：单条失败要「保留原草稿」。如果边算边改，像「场区合法、时间不合法」
+    这种记录会先改掉场区再抛错，失败记录就会在草稿上留下半截改动。
+    """
     changed: list[str] = []
     old_date = s.date
     new_date = parse_day(row.date) or s.date
+    new_area_id = s.area_id
     if row.area_name:
         area = areas_by_name.get(row.area_name)
         if area is None:
             raise ServiceError("sync_area_unknown", f"来源表里的场区「{row.area_name}」在本活动不存在")
-        if area.id != s.area_id:
-            s.area_id = area.id
-            changed.append("area_id")
+        new_area_id = area.id
     start_clock = _clock(row.start) or fmt_local_time(event.timezone, s.start_at)
     end_clock = _clock(row.end) or fmt_local_time(event.timezone, s.end_at)
     start_at = local_to_utc(event.timezone, new_date, start_clock)
     end_at = local_to_utc(event.timezone, new_date, end_clock)
     if end_at <= start_at:
         raise ServiceError("sync_invalid_interval", "来源表里结束时间早于开始时间")
+
+    # ---- 到这里为止没有动过任何字段；下面全部是赋值 ----
+    before = _content_key(db, s)
+    if new_area_id != s.area_id:
+        s.area_id = new_area_id
+        changed.append("area_id")
     if new_date != old_date:
         s.date = new_date
         changed.append("date")
@@ -525,6 +579,8 @@ def _apply_row(db: Session, event: models.Event, s: models.Session, row, areas_b
             setattr(s, attr, value)
             changed.append(attr)
     db.flush()
+    if changed:
+        _reopen_draft(s, before, _content_key(db, s))
     return changed
 
 
@@ -537,7 +593,8 @@ def sync_feishu(
     existing_run: models.SyncRun | None = None,
 ) -> dict:
     """只写草稿：已发布快照不碰；单条失败不影响其余记录。"""
-    table = source_table or event.feishu_table_id
+    # 来源表优先级：本次请求指定 > 活动上配置的唯一来源表 > 环境变量里的缺省来源表
+    table = source_table or event.feishu_table_id or SETTINGS.feishu_source_table
     if not table:
         raise ServiceError("sync_table_required", "未指定飞书唯一来源表")
     areas_by_name = {a.name: a for a in areas_of(db, event.id).values()}
@@ -706,8 +763,12 @@ def retry_sync(db: Session, event: models.Event, run_id: str, adapter_factory, s
     # 本次仍失败的记录保持未解决，其余置为已解决
     failed_now = set(result.get("failed_record_ids") or [])
     for f in retryable:
-        f.attempts = (f.attempts or 1) + 1
-        f.resolved = f.record_id not in failed_now
+        if f.record_id in failed_now:
+            # 又失败一次：attempts 已由 _record_failure 累加，这里不再加，避免重复计数
+            f.resolved = False
+        else:
+            f.attempts = (f.attempts or 1) + 1
+            f.resolved = True
     db.flush()
     unresolved = db.execute(
         select(func.count()).select_from(models.SyncFailure).where(
