@@ -142,7 +142,7 @@ python -m tools.api_demo http://127.0.0.1:8456         # evidence/api-demo.txt
 | `03-timeline.png` | 分区时间轴（2026-03-02） | 验收 5 的按场区分列并排（主会场 09:00-10:00 / 10:00-11:30、工作坊区 13:30-15:00、展区当天无排期）、独占场区标记 |
 | `04-guests.png` | 嘉宾与档案 | 验收 3 的邀请状态标签、可出席时间（只限上午 / 压轴）、缺照片版本的发布前提示（左侧报「周珂：缺 照片版本」，右侧面板同步列出） |
 
-采集声明在 `evidence/screenshots/manifest.json`：每张图记录页面（`tab`/`page_title`）、视口宽高、`sha256`、以及该页可见的环节编号或嘉宾姓名。用例 `test_ac7_screenshot_manifest_binds_page_draft_and_validate` 把它们绑在一起——截图的 IHDR 宽高与 `sha256` 必须等于声明值，页面标题必须能在 `frontend/dist` 的打包产物里找到，声明的编号必须是此刻草稿接口返回的编号，右侧校验面板的四个计数必须等于 `POST /agenda/validate` 的 `stats`。截图被换、拍的是旧数据、或页面拍错，这条用例都会失败并指出是哪张图。
+采集声明在 `evidence/screenshots/manifest.json`：每张图记录页面（`tab`/`page_title`）、视口宽高、`sha256`、以及该页可见的环节编号或嘉宾姓名。用例 `test_ac7_screenshot_manifest_binds_page_draft_and_validate` 把它们绑在一起——截图的 IHDR 宽高与 `sha256` 必须等于声明值，页面标题必须能在 `frontend/dist` 的打包产物里找到，声明的编号必须是此刻草稿接口返回的编号，右侧校验面板的五个统计（环节 / 场区 / 阻断 / 提醒 / 缺展示信息）必须等于 `POST /agenda/validate` 的 `stats` 对应项（manifest 里另记 `guests` 计数，与接口的 `stats.guests` 对齐）。截图被换、拍的是旧数据、或页面拍错，这条用例都会失败并指出是哪张图。
 
 ## 最小复核片段
 
