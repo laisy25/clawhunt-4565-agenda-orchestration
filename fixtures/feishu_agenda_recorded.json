@@ -1,0 +1,67 @@
+{
+  "table_id": "tbl_demo_agenda_2026",
+  "note": "录制的飞书表格读取响应（演示数据，全部虚构）。rec004 模拟一次读取超时：第一次失败，重试即通过。",
+  "records": [
+    {
+      "record_id": "rec001",
+      "table_id": "tbl_demo_agenda_2026",
+      "session_code": "S-D1-01",
+      "date": "2026-03-02",
+      "start": "09:00",
+      "end": "10:00",
+      "area_name": "主会场",
+      "topic": "开场与主题演讲（来源表已改标题）",
+      "host": "林洁",
+      "equipment": "主屏、手持麦 2 支",
+      "prep_notes": "08:40 前完成彩排"
+    },
+    {
+      "record_id": "rec002",
+      "table_id": "tbl_demo_agenda_2026",
+      "session_code": "S-D1-02",
+      "date": "2026-03-02",
+      "start": "10:00",
+      "end": "11:30",
+      "area_name": "主会场",
+      "topic": "圆桌：品牌共创",
+      "host": "林洁"
+    },
+    {
+      "record_id": "rec003",
+      "table_id": "tbl_demo_agenda_2026",
+      "session_code": "S-D2-02",
+      "date": "2026-03-04",
+      "start": "14:30",
+      "end": "16:00",
+      "area_name": "工作坊区",
+      "topic": "实作演示（来源表改到第三日下午）",
+      "host": "林洁",
+      "prep_notes": "需要两张长条桌"
+    },
+    {
+      "record_id": "rec004",
+      "table_id": "tbl_demo_agenda_2026",
+      "session_code": "S-D2-01",
+      "date": "2026-03-03",
+      "start": "09:00",
+      "end": "10:00",
+      "area_name": "主会场",
+      "topic": "第二日开场",
+      "host": "林洁",
+      "fail_first_attempt": true,
+      "fail_reason": "读取记录超时（录制的模拟响应，重试即通过）"
+    },
+    {
+      "record_id": "rec005",
+      "table_id": "tbl_demo_agenda_2026",
+      "session_code": "S-D3-01",
+      "date": "2026-03-04",
+      "start": "09:30",
+      "end": "11:00",
+      "area_name": "工作坊区",
+      "topic": "黑客松冲刺",
+      "host": "周珂",
+      "equipment": "电源排插 6 个"
+    }
+  ]
+}

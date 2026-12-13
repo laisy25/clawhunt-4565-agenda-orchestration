@@ -1,0 +1,36 @@
+# EVT-03 · PostgreSQL 16 迁移与建表记录
+# 环境: 库 agenda_evt03 @ 127.0.0.1:8459
+# 连接串只来自环境变量 DATABASE_URL，仓库里不写库地址与口令
+
+$ python -m alembic current    # rc=0
+79202ba6d2e7 (head)
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+
+$ python -m alembic history    # rc=0
+<base> -> 79202ba6d2e7 (head), init agenda schema
+
+$ psql -c \dt    # rc=0
+                List of relations
+ Schema |        Name         | Type  |  Owner   
+--------+---------------------+-------+----------
+ public | agenda_publication  | table | postgres
+ public | alembic_version     | table | postgres
+ public | area                | table | postgres
+ public | event               | table | postgres
+ public | feishu_sync_failure | table | postgres
+ public | feishu_sync_run     | table | postgres
+ public | guest               | table | postgres
+ public | guest_availability  | table | postgres
+ public | session             | table | postgres
+ public | session_guest       | table | postgres
+(10 rows)
+
+                          version                           
+------------------------------------------------------------
+ PostgreSQL 16.9, compiled by Visual C++ build 1943, 64-bit
+(1 row)
+
+$ psql -tAc "select ... from pg_indexes ..."    # rc=0
+uq_area_event_name :: CREATE UNIQUE INDEX uq_area_event_name ON public.area USING btree (event_id, name) WHERE (deleted_at IS NULL)
+uq_session_event_code :: CREATE UNIQUE INDEX uq_session_event_code ON public.session USING btree (event_id, code) WHERE (deleted_at IS NULL)

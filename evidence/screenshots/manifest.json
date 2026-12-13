@@ -1,0 +1,61 @@
+{
+  "note": "四张桌面端截图的采集声明：test_ac7_screenshot_manifest_binds_page_draft_and_validate 用它把「截图 / 打包产物 / 草稿接口 / 校验接口」四方绑定。截图或数据任一漂移，用例直接失败。",
+  "capture_source": "app.seed.build_demo（全部虚构的演示数据）",
+  "event_code": "EVT-DEMO-2026",
+  "event_name": "城市共创周 2026（演示）",
+  "timezone": "Asia/Shanghai",
+  "day_dates": ["2026-03-02", "2026-03-03", "2026-03-04"],
+  "panel": {
+    "sessions": 7,
+    "areas": 3,
+    "guests": 3,
+    "blocking": 0,
+    "advisory": 0,
+    "missing_display": 1
+  },
+  "shots": [
+    {
+      "file": "01-agenda-all.png",
+      "tab": "all",
+      "page_title": "总议程",
+      "width": 1600,
+      "height": 1250,
+      "session_codes": ["S-D1-01", "S-D1-02", "S-D1-03", "S-D2-01", "S-D2-02", "S-D3-01", "S-D3-02"],
+      "guest_names": [],
+      "sha256": "36935feab6c1a14bb90a0aa3479218ef637dc95d34cecb3f01cb114c59498e3d"
+    },
+    {
+      "file": "02-day-page.png",
+      "tab": "day",
+      "page_title": "逐日页",
+      "width": 1600,
+      "height": 1000,
+      "day": "2026-03-03",
+      "session_codes": ["S-D2-01", "S-D2-02"],
+      "guest_names": [],
+      "sha256": "4880b68af30d7951bbe5bbd1bf5e38bad8d2e5c3ec5b2354ea028488f724e4fc"
+    },
+    {
+      "file": "03-timeline.png",
+      "tab": "timeline",
+      "page_title": "分区时间轴",
+      "width": 1600,
+      "height": 1000,
+      "day": "2026-03-02",
+      "areas": ["主会场", "工作坊区", "展区"],
+      "session_codes": ["S-D1-01", "S-D1-02", "S-D1-03"],
+      "guest_names": [],
+      "sha256": "8739c25e8dadddf6cd070338d4e24a31e17ef6f3f3a56aa3894659322f999fa7"
+    },
+    {
+      "file": "04-guests.png",
+      "tab": "guests",
+      "page_title": "嘉宾与档案",
+      "width": 1600,
+      "height": 1000,
+      "session_codes": [],
+      "guest_names": ["张岚", "陈砚", "周珂"],
+      "sha256": "ae6fb1a48c377c5b4622dc7160f4cd86dc4a24f8450e203500783754370faa94"
+    }
+  ]
+}

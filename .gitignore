@@ -1,0 +1,16 @@
+# 本地运行产物，不入库
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+*.sqlite3
+_pgdata/
+
+# 前端依赖与构建缓存（dist 保留：验收 7 与 /ui 挂载要用）
+node_modules/
+*.tsbuildinfo
+.vite/
+
+# 环境变量与密钥永远不入库
+.env
+.env.*
