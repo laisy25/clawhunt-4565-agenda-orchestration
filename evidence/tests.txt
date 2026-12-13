@@ -1,5 +1,5 @@
 # EVT-03 逐日议程编排 · 自动化测试运行记录
-# 生成时间: 2026-12-13 10:16:11
+# 生成时间: 2026-12-13 10:37:35
 # 运行命令: python -m pytest -q
 # 环境: Python 3.14.0 / FastAPI 0.141.1 / SQLAlchemy 2.1.9
 # 真实 PostgreSQL 集成跑：已启用 → PostgreSQL 16.9, compiled by Visual C++ build 1943, 64-bit
@@ -12,4 +12,4 @@
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-99 passed, 1 warning in 7.91s
+99 passed, 1 warning in 7.90s

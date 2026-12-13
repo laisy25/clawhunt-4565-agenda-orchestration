@@ -539,17 +539,46 @@ def _apply_row(db: Session, event: models.Event, s: models.Session, row, areas_b
     """
     changed: list[str] = []
     old_date = s.date
-    new_date = parse_day(row.date) or s.date
+    new_date = s.date
+    if row.date:
+        try:
+            parsed = parse_day(row.date)
+        except (TypeError, ValueError) as exc:
+            # 来源表里的日期是人工填的，可能出现 2026/3/4 这类写法：
+            # 这是「这一条记录失败」，不能让整批同步 500、把其余记录一起回滚。
+            raise ServiceError(
+                "sync_invalid_date", f"来源表里日期「{row.date}」格式不合法，需为 YYYY-MM-DD"
+            ) from exc
+        if parsed is not None:
+            new_date = parsed
     new_area_id = s.area_id
     if row.area_name:
         area = areas_by_name.get(row.area_name)
         if area is None:
             raise ServiceError("sync_area_unknown", f"来源表里的场区「{row.area_name}」在本活动不存在")
         new_area_id = area.id
-    start_clock = _clock(row.start) or fmt_local_time(event.timezone, s.start_at)
-    end_clock = _clock(row.end) or fmt_local_time(event.timezone, s.end_at)
-    start_at = local_to_utc(event.timezone, new_date, start_clock)
-    end_at = local_to_utc(event.timezone, new_date, end_clock)
+    start_clock = _clock(row.start)
+    if start_clock is None:
+        if row.start:
+            raise ServiceError(
+                "sync_invalid_time", f"来源表里开始时间「{row.start}」格式不合法，需为 HH:MM"
+            )
+        start_clock = fmt_local_time(event.timezone, s.start_at)
+    end_clock = _clock(row.end)
+    if end_clock is None:
+        if row.end:
+            raise ServiceError(
+                "sync_invalid_time", f"来源表里结束时间「{row.end}」格式不合法，需为 HH:MM"
+            )
+        end_clock = fmt_local_time(event.timezone, s.end_at)
+    try:
+        start_at = local_to_utc(event.timezone, new_date, start_clock)
+        end_at = local_to_utc(event.timezone, new_date, end_clock)
+    except (TypeError, ValueError) as exc:
+        raise ServiceError(
+            "sync_invalid_time",
+            f"来源表里时间「{row.start or ''}-{row.end or ''}」不在合法范围内",
+        ) from exc
     if end_at <= start_at:
         raise ServiceError("sync_invalid_interval", "来源表里结束时间早于开始时间")
 

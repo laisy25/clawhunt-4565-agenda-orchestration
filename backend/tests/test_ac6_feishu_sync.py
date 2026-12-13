@@ -213,10 +213,12 @@ def test_ac6_failed_row_does_not_half_apply_fields(seeded):
     """失败的记录不能在草稿上留半截改动：场区合法、时间不合法时，场区也不许改。
 
     这条是验收 6「同步失败时保留原草稿」的边界：引擎以前是边算边改，场区先落库、
-    时间校验再抛错，失败记录会悄悄把场区换掉。
+    时间校验再抛错，失败记录会悄悄把场区换掉。顺带覆盖来源表人工填错日期/时间：
+    坏记录只进失败清单，不能抛 500 把同一批里的好记录一起回滚。
     """
     client, eid = seeded
     before = [s for s in draft(client, eid)["sessions"] if s["code"] == "S-D2-02"][0]
+    before_bad_date = [s for s in draft(client, eid)["sessions"] if s["code"] == "S-D3-02"][0]
 
     class BadRow:
         def fetch(self, table_id):
@@ -230,24 +232,41 @@ def test_ac6_failed_row_does_not_half_apply_fields(seeded):
                         end="15:00",            # 结束早于开始 -> 该条失败
                         area_name="工作坊区",   # 场区合法，但不应生效
                         topic="不该被写进来的标题",
-                    )
+                    ),
+                    SourceRow(
+                        record_id="rec-bad-date",
+                        session_code="S-D3-02",
+                        date="2026/03/04",      # 日期写法不合法 -> 该条失败
+                        topic="坏日期也不该写进来",
+                    ),
+                    SourceRow(
+                        record_id="rec-good",
+                        session_code="S-D1-01",
+                        topic="同一批里的好行",
+                    ),
                 ]
             )
 
     r = _sync_with(client, eid, BadRow())
     assert r.status_code == 200, r.text
     run = r.json()
-    assert run["failed"] == 1
-    bad = run["failures"][0]
-    assert bad["record_id"] == "rec-bad"
-    assert bad["retryable"] is False
-    assert "结束时间早于开始时间" in bad["reason"]
+    assert run["failed"] == 2
+    failures = {f["record_id"]: f for f in run["failures"]}
+    assert failures["rec-bad"]["retryable"] is False
+    assert "结束时间早于开始时间" in failures["rec-bad"]["reason"]
+    assert failures["rec-bad-date"]["retryable"] is False
+    assert "日期" in failures["rec-bad-date"]["reason"]
+    assert "2026/03/04" in failures["rec-bad-date"]["reason"]
 
     after = [s for s in draft(client, eid)["sessions"] if s["code"] == "S-D2-02"][0]
     assert after["date"] == before["date"] == "2026-03-03"
     assert after["area_name"] == before["area_name"] == "主会场"
     assert after["topic"] == before["topic"]
     assert after["time_range_local"] == before["time_range_local"]
+    after_bad_date = [s for s in draft(client, eid)["sessions"] if s["code"] == "S-D3-02"][0]
+    assert after_bad_date == before_bad_date
+    # 同批里的好记录照常落草稿：坏记录不拖垮整批
+    assert [s for s in draft(client, eid)["sessions"] if s["code"] == "S-D1-01"][0]["topic"] == "同一批里的好行"
 
 
 def test_ac6_retry_failing_again_counts_one_attempt(factory):
